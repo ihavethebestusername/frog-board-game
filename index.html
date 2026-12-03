@@ -1,0 +1,1261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boss Fight - Big Screen</title>
+<style>
+  :root { --hp:#e8384f; --hp-trail:#ffd23f; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; font-family:"Courier New", monospace; color:#fff; }
+  #viewport { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; }
+  #stage { width:1280px; height:720px; position:relative; transform-origin:center center; overflow:hidden; contain:layout paint;
+    background: linear-gradient(#12030a 0%, #2a0710 45%, #5a1305 100%); }
+  #fire { position:absolute; left:0; top:0; width:1280px; height:720px; z-index:0; pointer-events:none; }
+  #embers { position:absolute; left:0; top:0; z-index:1; pointer-events:none; }
+  #glow { position:absolute; inset:0; z-index:1; pointer-events:none; background:radial-gradient(ellipse at 50% 100%, rgba(255,140,30,.28), transparent 65%); }
+  #shake { position:absolute; inset:0; z-index:2; }
+  #shake.shaking { animation: shake .45s ease-out; }
+  @keyframes shake { 0%,100%{transform:translate(0,0)} 12%{transform:translate(-14px,8px)} 28%{transform:translate(13px,-8px)} 44%{transform:translate(-10px,-5px)} 60%{transform:translate(8px,5px)} 80%{transform:translate(-4px,2px)} }
+
+  /* Phone boss: transform + filter driven from JS */
+  #phoneBody { position:absolute; left:50%; top:20px; width:260px; height:440px; margin-left:-130px; z-index:3; will-change:transform, filter; transform-origin:50% 55%; }
+  #phone { position:relative; z-index:1; width:100%; height:100%; border-radius:42px; background:linear-gradient(145deg,#ff7ac8,#c23a9c 55%,#8a1f74); padding:13px;
+    box-shadow: inset 0 0 0 4px #ffd1ee, inset 0 0 0 8px rgba(0,0,0,.25), 0 0 0 5px #120612; }
+  #phone::before { content:""; position:absolute; left:-9px; top:100px; width:9px; height:54px; border-radius:6px 0 0 6px; background:#8a1f74; box-shadow:0 72px 0 #8a1f74; }
+  #phone::after  { content:""; position:absolute; right:-9px; top:130px; width:9px; height:80px; border-radius:0 6px 6px 0; background:#8a1f74; }
+  #screenBox { position:relative; width:100%; height:100%; border-radius:30px; overflow:hidden; background:#111; border:5px solid #0d0612; display:flex; align-items:center; justify-content:center; }
+  #bossImg { width:100%; height:100%; object-fit:cover; display:block; }
+  #phoneMissing { display:none; text-align:center; font:600 22px system-ui,sans-serif; color:#fff; padding:20px; }
+  #notch { position:absolute; top:8px; left:50%; width:76px; height:18px; margin-left:-38px; border-radius:12px; background:#0d0612; z-index:2; }
+  #glare { position:absolute; inset:0; background:linear-gradient(115deg, rgba(255,255,255,.22) 0 22%, transparent 22% 100%); pointer-events:none; z-index:2; }
+
+  /* Health bar under the phone */
+  #hud { position:absolute; left:240px; right:240px; bottom:24px; z-index:5; }
+  #bossName { display:flex; justify-content:space-between; align-items:baseline; font-size:38px; font-weight:bold; letter-spacing:3px; text-shadow:4px 4px 0 #000; }
+  #hpText { font-size:32px; color:#ffd23f; }
+  #hpFrame { margin-top:8px; height:44px; border:6px solid #000; background:#000; box-shadow:0 0 0 4px #fff; position:relative; }
+  #hpTrail, #hpFill { position:absolute; top:0; left:0; bottom:0; }
+  #hpTrail { background:var(--hp-trail); width:100%; transition:width .9s ease-out .35s; }
+  #hpFill  { background:linear-gradient(var(--hp) 0 55%, #b21f35 55%); width:100%; transition:width .3s cubic-bezier(.2,1.4,.4,1); }
+
+  #banner { position:absolute; left:0; right:0; top:240px; text-align:center; font-size:64px; font-weight:bold; z-index:8; opacity:0; text-shadow:5px 5px 0 #000, -2px -2px 0 #000; color:#ffd23f; pointer-events:none; }
+  #banner.show { animation: banner 1s ease-out both; }
+  @keyframes banner { 0%{opacity:0;transform:scale(.4) rotate(-6deg)} 15%{opacity:1;transform:scale(1.15) rotate(2deg)} 30%{transform:scale(1) rotate(0)} 80%{opacity:1} 100%{opacity:0;transform:translateY(-30px)} }
+  #banner.ultimate { color:#ff6bd6; font-size:84px; }
+  .dmg { position:absolute; z-index:9; font-size:72px; font-weight:bold; color:#fff; text-shadow:5px 5px 0 #e8384f, -2px -2px 0 #000; animation: dmg 1.1s ease-out forwards; pointer-events:none; }
+  @keyframes dmg { 0%{opacity:0;transform:translateY(0) scale(.5)} 15%{opacity:1;transform:translateY(-30px) scale(1.3)} 100%{opacity:0;transform:translateY(-140px) scale(1)} }
+  .burst { position:absolute; z-index:7; width:260px; height:260px; pointer-events:none; margin:-130px 0 0 -130px;
+    background:radial-gradient(circle,#fff 0 18%,#ffd23f 19% 45%,#ff4a2e 46% 70%,transparent 71%);
+    clip-path:polygon(50% 0%,60% 22%,82% 8%,76% 32%,100% 36%,80% 52%,98% 72%,72% 70%,70% 96%,54% 76%,40% 100%,36% 74%,10% 88%,24% 62%,0% 50%,24% 40%,8% 14%,34% 26%);
+    animation: burst .5s cubic-bezier(.2,1.6,.4,1) forwards; }
+  @keyframes burst { 0%{transform:scale(.1) rotate(0);opacity:1} 60%{transform:scale(1.1) rotate(14deg);opacity:1} 100%{transform:scale(1.35) rotate(22deg);opacity:0} }
+  #flash { position:absolute; inset:0; background:#fff; opacity:0; z-index:20; pointer-events:none; }
+  #flash.on { animation: flash .35s ease-out; }
+  @keyframes flash { 0%{opacity:.6} 100%{opacity:0} }
+  #victory { position:absolute; inset:0; z-index:30; display:none; align-items:center; justify-content:center; flex-direction:column; background:rgba(10,6,30,.78); text-align:center; }
+  #victory.show { display:flex; }
+  #victory h1 { font-size:110px; margin:0; color:#ffd23f; text-shadow:8px 8px 0 #000; animation: pop .8s cubic-bezier(.2,1.6,.4,1) both; }
+  #victory p { font-size:34px; opacity:.85; margin-top:18px; }
+  @keyframes pop { 0%{transform:scale(0)} 100%{transform:scale(1)} }
+
+  #debug { position:fixed; left:12px; bottom:12px; z-index:999; background:rgba(0,0,0,.78); border:2px solid #5b46a8; border-radius:10px; padding:10px; display:none; gap:8px; flex-wrap:wrap; max-width:640px; font-family:system-ui,sans-serif; }
+  #debug button { font:600 14px system-ui,sans-serif; padding:9px 13px; border-radius:7px; border:0; background:#ffd23f; color:#1a1238; cursor:pointer; }
+  #debug button.alt { background:#6b5bd6; color:#fff; }
+  #debug button.danger { background:#e8384f; color:#fff; }
+  #debug .label { width:100%; font-size:11px; letter-spacing:1px; color:#bbb; text-transform:uppercase; }
+  /* ===== multiplayer additions ===== */
+  [hidden] { display:none!important; }
+  body.phone #viewport, body.phone #debug { display:none!important; }
+  body:not(.phone) #phoneApp { display:none; }
+
+  #byline { position:absolute; left:0; right:0; top:316px; text-align:center; font-size:40px; font-weight:bold; z-index:8; opacity:0; color:#fff; letter-spacing:2px;
+    text-shadow:4px 4px 0 #000, -2px -2px 0 #000; pointer-events:none; }
+  #byline.show { animation: bylineAnim 1.4s ease-out both; }
+  @keyframes bylineAnim { 0%{opacity:0;transform:translateY(14px) scale(.8)} 12%{opacity:1;transform:translateY(0) scale(1.08)} 25%{transform:scale(1)} 85%{opacity:1} 100%{opacity:0} }
+  .dmg small { display:block; font-size:30px; color:#ffd23f; text-shadow:3px 3px 0 #000; text-align:center; }
+
+  #feed { position:absolute; left:18px; top:380px; width:340px; z-index:9; display:flex; flex-direction:column; gap:6px; pointer-events:none; }
+  .ph-play #feed, .ph-pending #feed, .ph-done #feed { top:140px; }
+  .feedItem { font-size:26px; font-weight:bold; background:rgba(0,0,0,.6); border-left:6px solid #ffd23f; padding:4px 10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; animation: feedIn .25s ease-out; }
+  @keyframes feedIn { from{transform:translateX(-40px);opacity:0} to{transform:none;opacity:1} }
+
+  #finale { position:absolute; inset:0; z-index:12; pointer-events:none; display:none; }
+  .ph-scan #finale, .ph-round #finale { display:block; }
+  #fTitle { position:absolute; left:30px; top:14px; width:430px; font-size:74px; line-height:.95; font-weight:bold; color:#ff6bd6; text-shadow:5px 5px 0 #000; transform-origin:left center; animation: fpulse .7s ease-in-out infinite alternate; }
+  #fTitle b { color:#ffd23f; }
+  @keyframes fpulse { from{transform:scale(1)} to{transform:scale(1.05)} }
+  #fLabel { position:absolute; left:34px; top:246px; font-size:26px; font-weight:bold; letter-spacing:3px; color:#fff; text-shadow:3px 3px 0 #000; }
+  #fTimer { position:absolute; left:30px; top:272px; font-size:92px; font-weight:bold; color:#ffd23f; text-shadow:5px 5px 0 #000; line-height:1; }
+
+  #qrBox { position:absolute; z-index:11; width:300px; padding:12px; background:#fff; color:#111; border:6px solid #000; box-shadow:0 0 0 4px #ffd23f; text-align:center;
+    transform-origin:top right; transition:transform .5s cubic-bezier(.2,1.2,.4,1), top .5s, right .5s, opacity .4s; }
+  #qrBox.hide { display:none; }
+  #qrTitle { font-size:24px; font-weight:bold; margin-bottom:8px; }
+  #qrImg { width:256px; height:256px; margin:0 auto; display:flex; align-items:center; justify-content:center; font:600 14px system-ui,sans-serif; color:#a00; }
+  #qrImg img, #qrImg canvas { width:256px!important; height:256px!important; }
+  #qrSub { display:none; font:700 15px system-ui,sans-serif; margin-top:8px; color:#222; }
+  #qrUrl { font:600 12px system-ui,sans-serif; word-break:break-all; margin-top:6px; color:#444; }
+  #qrCount { font-size:22px; font-weight:bold; margin-top:4px; }
+  #qrTip { font:700 13px system-ui,sans-serif; color:#b00020; margin-top:4px; }
+  #qrStatus { font:600 11px system-ui,sans-serif; color:#777; margin-top:2px; }
+  .ph-play #qrBox, .ph-round #qrBox { top:14px; right:14px; transform:scale(.5); }
+  .ph-pending #qrBox { top:14px; right:14px; transform:scale(.5); opacity:0; }
+  .ph-scan #qrBox { top:16px; right:46px; transform:none; }
+  .ph-done #qrBox { display:none; }
+  .ph-play #qrUrl, .ph-round #qrUrl { display:none; }
+  .ph-scan #qrSub { display:block; }
+
+  #vFinal { font-size:42px!important; color:#ff6bd6; opacity:1!important; margin:8px 0 0!important; text-shadow:4px 4px 0 #000; }
+  #vBoard { font-size:28px; text-align:left; margin:14px 0 0; padding:0 0 0 38px; }
+
+  /* ===== phone UI ===== */
+  #phoneApp { position:fixed; inset:0; display:flex; flex-direction:column; background:linear-gradient(#1a0b3d,#2a0710); -webkit-tap-highlight-color:transparent; touch-action:manipulation; user-select:none; -webkit-user-select:none;
+    font-family:system-ui,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif; }
+  #pTop { padding:10px 14px 8px; background:rgba(0,0,0,.5); }
+  #pBossRow { display:flex; justify-content:space-between; font:700 15px "Courier New",monospace; letter-spacing:2px; }
+  #pHpText { color:#ffd23f; }
+  #pHpBar { height:14px; border:3px solid #000; box-shadow:0 0 0 2px #fff; background:#000; margin-top:6px; }
+  #pHpFill { height:100%; width:100%; background:linear-gradient(#e8384f 0 55%,#b21f35 55%); transition:width .35s; }
+  #pMain { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; }
+  .screen { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:14px; }
+  .screen h1 { font-size:30px; margin:0; color:#ffd23f; line-height:1.15; }
+  .screen p { margin:0; opacity:.88; font-size:17px; line-height:1.35; }
+  #nameIn { width:100%; max-width:340px; font-size:22px; padding:14px; border-radius:12px; border:3px solid #6b5bd6; background:#0e0824; color:#fff; text-align:center; }
+  .pbtn { font:800 20px system-ui,sans-serif; border:0; border-radius:14px; padding:14px 20px; background:#6b5bd6; color:#fff; cursor:pointer; }
+  .pbtn.big { background:#ffd23f; color:#1a1238; width:100%; max-width:340px; }
+  #wTitle { font-size:30px; font-weight:800; color:#ffd23f; }
+  #wBig { font-size:96px; font-weight:800; line-height:1; color:#ff6bd6; }
+  #wSub { font-size:18px; opacity:.88; max-width:320px; }
+  #sGame { justify-content:flex-start; align-items:stretch; text-align:left; gap:10px; }
+  #gMeta { display:flex; justify-content:space-between; align-items:center; font:700 13px "Courier New",monospace; letter-spacing:1px; }
+  #gTag { opacity:.85; }
+  #gTimer { color:#ffd23f; font-size:22px; }
+  #gQ { font-size:24px; font-weight:800; line-height:1.25; background:rgba(255,255,255,.08); border-left:6px solid #ff6bd6; padding:12px 14px; border-radius:10px; }
+  #gAns { min-height:78px; display:flex; flex-wrap:wrap; gap:6px; align-content:flex-start; padding:10px; border-radius:12px; background:#0e0824; border:3px dashed #6b5bd6; }
+  #gAns:empty::before { content:"Tap the pieces below ↓"; opacity:.45; font-size:16px; padding:8px 4px; }
+  #gAns.ok { border-color:#3ddc84; background:#0f2a1c; }
+  #gAns.bad { border-color:#e8384f; animation:pshake .4s; }
+  @keyframes pshake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-9px)} 40%{transform:translateX(9px)} 60%{transform:translateX(-6px)} 80%{transform:translateX(6px)} }
+  .tile { font:700 28px "Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; min-width:48px; height:56px; padding:0 12px; border-radius:12px; border:0; background:#fff; color:#1a1238; box-shadow:0 4px 0 #9b8be6; cursor:pointer; }
+  .tile:active { transform:translateY(3px); box-shadow:0 1px 0 #9b8be6; }
+  #gAns .tile { background:#ffd23f; box-shadow:0 4px 0 #b8941a; }
+  .syl .tile, #gAns.syl .tile { min-width:42px; padding:0 6px; font-size:26px; }
+  .tile.used { visibility:hidden; }
+  #gBank { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; padding:6px 0; }
+  #gFb { min-height:34px; font-size:22px; font-weight:800; text-align:center; }
+  #gFb.good { color:#3ddc84; }
+  #gFb.badc { color:#ff6b7a; }
+  #gFb small { display:block; font-size:15px; font-weight:600; color:#d8d0ff; margin-top:2px; }
+  #gBtns { display:flex; gap:10px; margin-top:auto; padding-top:6px; }
+  #gBtns .pbtn { flex:1; }
+  #gBtns #clearBtn { flex:0 0 32%; background:#3a2f6b; }
+  #gBtns #checkBtn { background:#ffd23f; color:#1a1238; }
+  #gBtns #skipBtn { flex:0 0 26%; background:#3a2f6b; }
+  #gFb .look { display:block; margin-top:6px; font-size:26px; color:#ffd23f; letter-spacing:1px; }
+  body.phone #intro { display:none!important; }
+  #intro { position:fixed; inset:0; z-index:2000; background:#000; display:flex; align-items:center; justify-content:center; opacity:1; transition:opacity 1.4s ease; }
+  #intro.fade { opacity:0; pointer-events:none; }
+  #intro video { width:100%; height:100%; object-fit:contain; background:#000; }
+  #introTap { position:absolute; left:50%; bottom:8%; transform:translateX(-50%); display:none; padding:14px 26px; border-radius:12px; background:rgba(0,0,0,.75); border:3px solid #ffd23f; color:#fff; font:700 26px "Courier New",monospace; letter-spacing:2px; cursor:pointer; }
+  .ph-intro #qrBox, .ph-intro #lb, .ph-intro #feed { display:none; }
+  #dTitle { font-size:34px; font-weight:800; color:#ffd23f; }
+  #dBoard { text-align:left; font-size:20px; margin:0; padding-left:30px; }
+  /* ===== leaderboard ===== */
+  #lb { position:absolute; right:14px; top:262px; width:252px; z-index:9; background:rgba(0,0,0,.62); border:4px solid #000; box-shadow:0 0 0 3px #ffd23f; padding:8px 12px; display:none; }
+  .ph-play #lb, .ph-pending #lb, .ph-round #lb { display:block; }
+  #lbTitle { font-size:20px; font-weight:bold; color:#ffd23f; letter-spacing:2px; margin-bottom:4px; }
+  .lbList { list-style:none; margin:0; padding:0; }
+  .lbList li { display:flex; justify-content:space-between; gap:10px; font-size:21px; font-weight:bold; padding:2px 0; white-space:nowrap; }
+  .lbList li span:first-child { overflow:hidden; text-overflow:ellipsis; }
+  .lbList li span:last-child { color:#ffd23f; }
+  .lbList li.bump { animation: lbbump .7s ease-out; }
+  .lbList li.empty { opacity:.6; font-size:16px; }
+  @keyframes lbbump { 0%{background:#ffd23f;color:#000} 100%{background:transparent} }
+  #vCols { display:flex; gap:60px; margin-top:16px; text-align:left; }
+  #vCols h3 { margin:0 0 6px; font-size:26px; color:#ffd23f; text-shadow:3px 3px 0 #000; }
+  #vCols .lbList li { font-size:26px; min-width:330px; }
+  #lbFull { position:absolute; inset:0; z-index:40; display:none; flex-direction:column; align-items:center; justify-content:center; background:rgba(10,6,30,.93); }
+  #lbFull.show { display:flex; }
+  #lbFull h1 { font-size:64px; margin:0 0 18px; color:#ffd23f; text-shadow:6px 6px 0 #000; }
+  #lbFull .cols { display:flex; gap:80px; }
+  #lbFull h3 { margin:0 0 8px; font-size:28px; color:#ff6bd6; }
+  #lbFull .lbList li { font-size:30px; min-width:380px; }
+  #lbFull p { opacity:.6; font-size:16px; margin-top:18px; }
+  #dBoard li span { color:#ffd23f; }
+  #vBoard { padding:0!important; margin:0!important; }
+  .ph-done #feed { display:none; }
+  /* ===== FIRE PRESENTATION ===== */
+  body.phone #pres { display:none!important; }
+  .ph-pres #qrBox, .ph-pres #lb, .ph-pres #feed { display:none; }
+  #pres { position:fixed; inset:0; z-index:2100; overflow:hidden; opacity:1; transition:opacity 1.2s ease;
+    background:radial-gradient(ellipse 90% 70% at 50% 115%, #8a1a00 0%, #3a0800 38%, #0c0100 75%, #000 100%); font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; }
+  #pres.fade { opacity:0; pointer-events:none; }
+  #pres::before { content:""; position:absolute; left:-10%; right:-10%; bottom:-30%; height:75%; background:radial-gradient(ellipse at 50% 100%, rgba(255,120,20,.55), rgba(255,60,0,.25) 40%, transparent 70%); animation:glowPulse 1.7s ease-in-out infinite alternate; mix-blend-mode:screen; }
+  @keyframes glowPulse { from{opacity:.55;transform:scaleY(.9)} to{opacity:1;transform:scaleY(1.15)} }
+  #fireCv { position:absolute; inset:0; width:100%; height:100%; }
+  #pVig { position:absolute; inset:0; pointer-events:none; background:radial-gradient(ellipse 70% 42% at 50% 46%, rgba(0,0,0,.62), rgba(0,0,0,.35) 55%, transparent 100%), radial-gradient(ellipse at 50% 45%, transparent 50%, rgba(0,0,0,.65) 100%); }
+  #pFlash { position:absolute; inset:0; pointer-events:none; background:radial-gradient(circle at 50% 55%, #fff6c8, #ff9d2e 35%, transparent 70%); opacity:0; mix-blend-mode:screen; }
+  #pFlash.go { animation:pFlash .8s ease-out; }
+  @keyframes pFlash { 0%{opacity:.95} 100%{opacity:0} }
+  .pRing { position:absolute; left:50%; top:52%; width:40px; height:40px; margin:-20px 0 0 -20px; border-radius:50%; border:10px solid rgba(255,190,70,.95); box-shadow:0 0 40px 10px rgba(255,90,0,.8), inset 0 0 40px 6px rgba(255,120,0,.7); pointer-events:none; animation:pRing 1s ease-out forwards; }
+  @keyframes pRing { to{ transform:scale(60); opacity:0; border-width:1px } }
+  #pres.shake { animation:pShake .55s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes pShake { 10%,90%{transform:translate(-3px,1px)} 20%,80%{transform:translate(6px,-3px)} 30%,50%,70%{transform:translate(-9px,4px)} 40%,60%{transform:translate(9px,-4px)} }
+
+  #pWrap { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; filter:url(#heat); }
+  #pSlide { width:94vw; text-align:center; display:flex; flex-direction:column; align-items:center; gap:3.2vh; }
+  #pSlide.out { animation:burnOut .65s ease-in forwards; }
+  @keyframes burnOut { 0%{opacity:1;filter:none} 40%{filter:blur(3px) brightness(2.6)} 100%{opacity:0;transform:translateY(-9vh) scale(1.18);filter:blur(22px) brightness(4)} }
+  .pTag { font:700 max(2.6vh,15px) "Courier New",monospace; letter-spacing:.55em; color:#ffb347; text-shadow:0 0 14px #ff5a00, 0 0 34px #ff2a00; animation:tagIn 1s .1s cubic-bezier(.2,1.2,.4,1) both; }
+  .pTag::after { content:""; display:block; height:4px; margin:1.2vh auto 0; width:100%; background:linear-gradient(90deg,transparent,#ff4d00,#ffd23f,#ff4d00,transparent); box-shadow:0 0 14px #ff5a00; transform-origin:center; animation:tagLine 1.1s .2s ease-out both; }
+  @keyframes tagIn { from{opacity:0;letter-spacing:1.1em;filter:blur(10px)} to{opacity:1} }
+  @keyframes tagLine { from{transform:scaleX(0)} to{transform:scaleX(1)} }
+  .pPair { display:flex; flex-direction:column; align-items:center; gap:1.2vh; }
+  .pKo { font-weight:900; line-height:1.12; white-space:nowrap; filter:drop-shadow(0 0 .12em rgba(255,110,0,.95)) drop-shadow(0 0 .5em rgba(255,50,0,.7)); }
+  .pCh { display:inline-block; background:linear-gradient(180deg,#fffbe0 0%,#ffe066 30%,#ff9d1a 62%,#e63a00 100%); -webkit-background-clip:text; background-clip:text; color:transparent; -webkit-text-fill-color:transparent;
+    animation: chIn .9s var(--d) cubic-bezier(.2,1.35,.4,1) both, chFlick 1.5s var(--f) ease-in-out infinite, chFloat 3.4s var(--f) ease-in-out infinite; }
+  .pCh.sp { width:.32em; }
+  @keyframes chIn { 0%{opacity:0;transform:translateY(14vh) scale(.15) rotate(var(--r));filter:blur(30px) brightness(5)} 55%{opacity:1;transform:translateY(-2vh) scale(1.3) rotate(0);filter:blur(0) brightness(2.4)} 100%{opacity:1;transform:none;filter:none} }
+  @keyframes chFlick { 0%,100%{filter:brightness(1)} 25%{filter:brightness(1.4)} 50%{filter:brightness(.85)} 75%{filter:brightness(1.25)} }
+  @keyframes chFloat { 0%,100%{transform:translateY(0) scale(1)} 50%{transform:translateY(-.05em) scale(1.02)} }
+  .pEn { font-weight:700; color:#fff1d6; letter-spacing:.05em; text-shadow:0 0 14px rgba(255,120,20,.95), 0 0 36px rgba(255,60,0,.7), 0 2px 0 #3a0a00; animation:enIn 1s var(--ed) ease-out both; }
+  @keyframes enIn { from{opacity:0;transform:translateY(4vh);letter-spacing:.4em;filter:blur(10px)} to{opacity:1;transform:none;letter-spacing:.05em;filter:none} }
+  #pStart { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3vh; text-align:center; cursor:pointer; z-index:5; transition:opacity .6s, transform .6s; }
+  #pStart.gone { opacity:0; transform:scale(1.25); pointer-events:none; }
+  #pTitle { font:900 min(11vw,19vh) "Courier New",monospace; line-height:.95; filter:drop-shadow(0 0 .1em rgba(255,110,0,.95)) drop-shadow(0 0 .45em rgba(255,40,0,.8)); }
+  #pSub { font:600 max(3vh,17px) system-ui,sans-serif; color:#ffe2b0; letter-spacing:.12em; text-shadow:0 0 16px #ff5a00; }
+  #pGo { margin-top:2vh; padding:1.6vh 3.2vw; border:4px solid #ffb347; border-radius:14px; font:800 max(3.6vh,20px) "Courier New",monospace; letter-spacing:.3em; color:#fff3c9; background:rgba(120,20,0,.55); box-shadow:0 0 30px rgba(255,90,0,.9), inset 0 0 24px rgba(255,120,0,.5); animation:goPulse 1s ease-in-out infinite alternate; }
+  @keyframes goPulse { from{transform:scale(1);filter:brightness(1)} to{transform:scale(1.07);filter:brightness(1.4)} }
+  #pProg { position:absolute; left:6vw; right:6vw; bottom:3.4vh; display:flex; gap:.6vw; z-index:4; }
+  #pProg i { flex:1; height:.9vh; min-height:6px; border-radius:6px; background:rgba(255,180,80,.18); overflow:hidden; position:relative; }
+  #pProg i::after { content:""; position:absolute; inset:0; transform:scaleX(0); transform-origin:left; background:linear-gradient(90deg,#ff3b00,#ffb300,#fff2b0); box-shadow:0 0 14px #ff6a00; transition:transform .7s cubic-bezier(.2,1,.3,1); }
+  #pProg i.on::after { transform:scaleX(1); }
+  #pProg i.cur::after { transform:scaleX(1); animation:segPulse .5s ease-in-out infinite alternate; }
+  @keyframes segPulse { from{filter:brightness(1)} to{filter:brightness(1.8)} }
+  #pHint { position:absolute; left:0; right:0; bottom:6.4vh; text-align:center; font:700 max(2.2vh,13px) "Courier New",monospace; letter-spacing:.35em; color:#ffb347; text-shadow:0 0 12px #ff4d00; z-index:4; opacity:0; animation:hintIn 1s 3.5s ease-out forwards, hintBlink 1.6s 4.5s ease-in-out infinite; pointer-events:none; }
+  @keyframes hintIn { to{opacity:.8} }
+  @keyframes hintBlink { 50%{opacity:.35} }
+  .ph-pres #pStart:not(.gone) ~ #pHint { display:none; }
+  #pNum { position:absolute; right:6vw; bottom:6.4vh; font:700 max(2.4vh,14px) "Courier New",monospace; letter-spacing:.2em; color:#ffb347; text-shadow:0 0 12px #ff4d00; z-index:4; }
+</style>
+</head>
+<body>
+
+<!-- jelly wobble filter used on hits -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="jelly" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+    <feTurbulence id="jt" type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="1" seed="3" result="n"/>
+    <feDisplacementMap id="jd" in="SourceGraphic" in2="n" scale="0" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
+<div id="viewport">
+  <div id="stage" class="ph-pres">
+    <canvas id="fire" width="160" height="90"></canvas>
+    <div id="glow"></div>
+    <canvas id="embers" width="1280" height="720"></canvas>
+
+    <div id="shake">
+      <div id="phoneBody">
+        <div id="phone">
+          <div id="screenBox">
+            <img id="bossImg" src="John_Pork.png" alt="Boss">
+            <div id="phoneMissing">Put John_Pork.png in the same folder as index.html</div>
+            <div id="notch"></div><div id="glare"></div>
+          </div>
+        </div>
+      </div>
+      <div id="hud">
+        <div id="bossName"><span>JOHN PORK</span><span id="hpText">100 HP</span></div>
+        <div id="hpFrame"><div id="hpTrail"></div><div id="hpFill"></div></div>
+      </div>
+      <div id="banner"></div>
+      <div id="byline"></div>
+      <div id="feed"></div>
+    </div>
+    <div id="finale">
+      <div id="fTitle"></div>
+      <div id="fLabel"></div>
+      <div id="fTimer"></div>
+    </div>
+    <div id="qrBox">
+      <div id="qrTitle">PLAYER: SCAN TO JOIN</div>
+      <div id="qrImg"></div>
+      <div id="qrSub">Build Korean sentences on your phone.<br>Every correct sentence = ATTACK!</div>
+      <div id="qrUrl"></div>
+      <div id="qrCount">0 connected</div>
+      <div id="qrTip"></div>
+      <div id="qrStatus"></div>
+    </div>
+    <div id="lb"><div id="lbTitle">LEADERBOARD</div><ol id="lbList" class="lbList"></ol></div>
+    <div id="lbFull">
+      <h1>LEADERBOARD</h1>
+      <div class="cols">
+        <div><h3>THIS FIGHT</h3><ol id="lbfList" class="lbList"></ol></div>
+        <div><h3>HALL OF FAME</h3><ol id="lbfHall" class="lbList"></ol></div>
+      </div>
+      <p>Press L to close</p>
+    </div>
+    <div id="flash"></div>
+    <div id="victory"><h1>JOHN PORK DEFEATED!</h1><p>Final blow landed.</p><p id="vFinal"></p><div id="vCols"><div><h3>THIS FIGHT</h3><ol id="vBoard" class="lbList"></ol></div><div><h3>HALL OF FAME</h3><ol id="vHall" class="lbList"></ol></div></div></div>
+  </div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="heat" x="-5%" y="-10%" width="110%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.05" numOctaves="2" seed="4" result="n"><animate attributeName="baseFrequency" dur="6s" values="0.012 0.05;0.02 0.085;0.012 0.05" repeatCount="indefinite"/></feTurbulence><feDisplacementMap in="SourceGraphic" in2="n" scale="6" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+<div id="pres">
+  <canvas id="fireCv"></canvas>
+  <div id="pVig"></div><div id="pFlash"></div>
+  <div id="pWrap"><div id="pSlide"></div></div>
+  <div id="pStart"><div id="pTitle"></div><div id="pSub">LISTEN AND REMEMBER. QUESTIONS ARE COMING.</div><div id="pGo">CLICK TO BEGIN</div></div>
+  <div id="pNum"></div><div id="pHint">CLICK FOR NEXT</div><div id="pProg"></div>
+</div>
+<div id="intro"><video id="introVid" src="Incoming.mp4" playsinline preload="auto"></video><div id="introTap">CLICK TO PLAY</div></div>
+<div id="phoneApp">
+  <header id="pTop">
+    <div id="pBossRow"><span>JOHN PORK</span><span id="pHpText">100 HP</span></div>
+    <div id="pHpBar"><div id="pHpFill"></div></div>
+  </header>
+  <main id="pMain">
+    <section id="sJoin" class="screen">
+      <h1>KOREAN<br>BATTLE</h1>
+      <p>Enter a name so the class can see who hits John Pork!</p>
+      <input id="nameIn" maxlength="12" placeholder="Your name" autocomplete="off" autocapitalize="words">
+      <button id="joinBtn" class="pbtn big">JOIN THE FIGHT</button>
+    </section>
+    <section id="sWait" class="screen" hidden>
+      <div id="wTitle"></div><div id="wBig"></div><div id="wSub"></div>
+    </section>
+    <section id="sGame" class="screen" hidden>
+      <div id="gMeta"><span id="gTag"></span><span id="gTimer"></span><span id="gHits">0</span></div>
+      <div id="gQ"></div>
+      <div id="gAns"></div>
+      <div id="gFb"></div>
+      <div id="gBank"></div>
+      <div id="gBtns"><button id="clearBtn" class="pbtn">CLEAR</button><button id="skipBtn" class="pbtn">SKIP</button><button id="checkBtn" class="pbtn">CHECK ✓</button></div>
+    </section>
+    <section id="sDone" class="screen" hidden>
+      <div id="dTitle"></div><p id="dFinal"></p><p id="dHits"></p><ol id="dBoard"></ol>
+    </section>
+  </main>
+</div>
+
+<audio id="music" src="Music.mp3" loop preload="auto"></audio>
+
+<div id="debug">
+  <div class="label">Debug (H shows/hides, M mutes, Space attacks, P skips presentation, I skips intro video, arrows change slide, G starts round, L leaderboard, Q hides QR, U sets public URL)</div>
+  <button id="bAttack">Attack (-10)</button>
+  <button id="bBig">Big hit (-25)</button>
+  <button id="bOne" class="alt">Set to 1 HP</button>
+  <button id="bUlt" class="danger">Ultimate (finish)</button>
+  <button id="bPres" class="alt">Skip presentation (P)</button>
+  <button id="bIntro" class="alt">Skip intro video (I)</button>
+  <button id="bScan" class="alt">Start finale (QR)</button>
+  <button id="bRound" class="alt">Start 15s round (G)</button>
+  <button id="bHof" class="danger">Clear hall of fame</button>
+  <button id="bReset" class="alt">Reset</button>
+</div>
+
+<script>
+// =====================================================================
+// SHARED: mode switch, settings, QUESTION BANKS, networking
+// index.html           -> big classroom screen
+// index.html?join=XXXXX -> phone game (this is what the QR code opens)
+// =====================================================================
+const JOIN = new URLSearchParams(location.search).get('join');
+if (JOIN) { document.body.classList.add('phone'); const a = document.getElementById('music'); if (a) a.remove(); document.title = 'Korean Battle'; }
+
+const CFG = {
+  HIT_DMG: 11,          // damage per correct sentence in the story round (9 hits: 100 -> 1 HP)
+  SCAN_SECS: 20,        // how long the SCAN TO FINISH HIM screen waits (press G to start sooner)
+  COUNTDOWN_SECS: 3,    // 3-2-1 before the finale
+  ROUND_SECS: 15,       // length of the QR finale
+  HITS_PER_PLAYER: 3,   // finale: total hits needed = players x this ...
+  MIN_FINISH_HITS: 10   // ... but never fewer than this (and never more than 60)
+};
+
+// ---------------------------------------------------------------------
+//  EDIT HERE: these are based on Peter's script (no phone number). Change them freely.
+//   en    = the question the phone shows
+//   ko    = the correct sentence (spaces are optional - they are ignored when checking)
+//   d     = extra "trap" tiles (wrong particles etc.)
+//   hint  = shown after a wrong try (story round only)
+//   alt   = optional list of other accepted word orders
+//   pieces= (finale only) the words/particles as separate tiles; must join to equal ko
+// Only beginner grammar is used: 은/는, 이/가, 을/를, 에, 에서, 도, 이에요/예요, -아요/어요
+// ---------------------------------------------------------------------
+const STORY_QUESTIONS = [   // story round: tiles are single Hangul blocks, like 피 | 터 | 는 | 음 | 식 | 을 ...
+  { en: "Peter greets the class: \"Hello. Nice to meet you.\"", ko: "안녕하세요 반갑습니다", d: ["합","요"], hint: "반갑습니다 = nice to meet you" },
+  { en: "What is Peter's name? (\"I am Peter.\")",   ko: "저는 피터예요",            d: ["이","가"], hint: "예요 after a vowel (터)" },
+  { en: "What school year is Peter in?",         ko: "피터는 칠 학년이에요",     d: ["예","가"], hint: "이에요 after a consonant (년)" },
+  { en: "Is Peter Japanese? (No.)",              ko: "피터는 일본 사람이 아니에요", d: ["가","도"], hint: "이/가 아니에요 = is not" },
+  { en: "What is Peter's nationality?",          ko: "피터는 한국 사람이에요",   d: ["예","가"], hint: "사람 ends in a consonant → 이에요" },
+  { en: "Who else is Korean? (Yule is Korean TOO.)", ko: "율 씨도 한국 사람이에요", d: ["는","가"], hint: "도 = also / too (it replaces 은/는)" },
+  { en: "What does Peter study?",                ko: "피터는 역사를 공부해요",   d: ["을","가"], hint: "역사 ends in a vowel → 를" },
+  { en: "What does Peter eat?",                  ko: "피터는 음식을 먹어요",     d: ["를","이"], hint: "음식 ends in a consonant → 을" },
+  { en: "How is the school cafeteria food? (tasty)", ko: "학교 식당 음식이 맛있어요", d: ["은","를"], hint: "이/가 marks the subject: 음식이" },
+  { en: "What else about the cafeteria food? (It's cheap.)", ko: "학교 식당 음식이 싸요", d: ["을","도"], hint: "이/가 marks the subject: 음식이" },
+  { en: "What does Peter like? (Juice)",         ko: "피터는 주스가 좋아요",     d: ["를","이"], hint: "좋아요 goes with 이/가: 주스가 좋아요" },
+  { en: "What else does Peter like? (Food TOO)", ko: "피터는 음식도 좋아요",     d: ["을","가"], hint: "도 = also / too" },
+  { en: "Does Peter like school? (No.)",         ko: "피터는 학교가 안 좋아요",  d: ["를","은"], hint: "안 before the verb = not" },
+  { en: "What else does Peter dislike? (Homework TOO)", ko: "피터는 숙제도 안 좋아요", d: ["가","를"], hint: "도 = also · 안 = not" },
+  { en: "How does Peter say \"Thank you!\" to close?", ko: "감사합니다",           d: ["안","녕"], hint: "감사합니다 = thank you" }
+];
+const RAPID_QUESTIONS = [   // QR finale: tiles are words + particles (faster)
+  { en: "Peter: \"Hello. Nice to meet you.\"",  ko: "안녕하세요 반갑습니다",     pieces: ["안녕하세요","반갑습니다"],                 d: ["감사합니다","저는"] },
+  { en: "Peter's name? (\"I am Peter.\")",       ko: "저는 피터예요",             pieces: ["저","는","피터","예요"],                   d: ["이에요","가"] },
+  { en: "What school year is Peter in?",           ko: "피터는 칠 학년이에요",      pieces: ["피터","는","칠","학년","이에요"],          d: ["예요","가"] },
+  { en: "Is Peter Japanese? (No.)",                ko: "피터는 일본 사람이 아니에요", pieces: ["피터","는","일본","사람","이","아니에요"], d: ["을","도"] },
+  { en: "Peter's nationality?",                    ko: "피터는 한국 사람이에요",    pieces: ["피터","는","한국","사람","이에요"],        d: ["예요","가"] },
+  { en: "Yule is Korean TOO.",                     ko: "율 씨도 한국 사람이에요", pieces: ["율","씨","도","한국","사람","이에요"],   d: ["는","가"] },
+  { en: "What does Peter study?",                  ko: "피터는 역사를 공부해요",    pieces: ["피터","는","역사","를","공부해요"],        d: ["을","가"] },
+  { en: "Peter studies history AND eats food.",    ko: "피터는 역사를 공부해요 그리고 음식을 먹어요", pieces: ["피터","는","역사","를","공부해요","그리고","음식","을","먹어요"], d: ["가","도"] },
+  { en: "The cafeteria food is tasty.",            ko: "학교 식당 음식이 맛있어요", pieces: ["학교","식당","음식","이","맛있어요"],      d: ["을","은"] },
+  { en: "The cafeteria food is cheap.",            ko: "학교 식당 음식이 싸요",     pieces: ["학교","식당","음식","이","싸요"],          d: ["을","도"] },
+  { en: "What does Peter like? (Juice)",           ko: "피터는 주스가 좋아요",      pieces: ["피터","는","주스","가","좋아요"],          d: ["를","도"] },
+  { en: "Peter likes food TOO.",                   ko: "피터는 음식도 좋아요",      pieces: ["피터","는","음식","도","좋아요"],          d: ["을","가"] },
+  { en: "Peter doesn't like school.",              ko: "피터는 학교가 안 좋아요",   pieces: ["피터","는","학교","가","안","좋아요"],     d: ["를","도"] },
+  { en: "Peter dislikes homework TOO.",            ko: "피터는 숙제도 안 좋아요",   pieces: ["피터","는","숙제","도","안","좋아요"],     d: ["가","를"] }
+];
+const norm = s => String(s).replace(/\s+/g, '');
+RAPID_QUESTIONS.forEach(q => { if (q.pieces.join('') !== norm(q.ko)) console.warn('Finale question pieces do not match ko:', q.en); });
+
+// ---------------------------------------------------------------------
+// Networking: PeerJS (free public relay, works across phones/laptop) + BroadcastChannel
+// (lets you test with two browser tabs on one computer). Messages carry unique ids so
+// anything that arrives twice is ignored.
+// ---------------------------------------------------------------------
+const PEER_URLS = ['https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js', 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
+const QR_URLS   = ['https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js', 'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js'];
+function loadScript(urls) {
+  return new Promise(res => {
+    let i = 0;
+    const next = () => {
+      if (i >= urls.length) return res(false);
+      const s = document.createElement('script'); s.src = urls[i++];
+      s.onload = () => res(true); s.onerror = () => { s.remove(); next(); };
+      document.head.appendChild(s);
+    };
+    next();
+  });
+}
+const rid = n => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.random() * 31 | 0]).join('');
+
+function hostNet(room, onMsg, onInfo) {
+  const seen = new Set(), conns = new Map(); let n = 0;
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('jpkr-' + room) : null;
+  function out(m, pid) {
+    m.id = 'h' + (++n) + rid(2);
+    if (pid === '*') conns.forEach(c => { if (c.open) try { c.send(m); } catch (e) {} });
+    else { const c = conns.get(pid); if (c && c.open) try { c.send(m); } catch (e) {} }
+    if (bc) bc.postMessage({ to: pid, m });
+  }
+  const sendTo = (pid, m) => out(m, pid), broadcast = m => out(m, '*');
+  function deliver(m) {
+    if (!m || !m.id || !m.pid) return;
+    if (m.rel) sendTo(m.pid, { t: 'ack', ref: m.id });       // always (re)acknowledge reliable messages
+    if (seen.has(m.id)) return; seen.add(m.id);
+    onMsg(m);
+  }
+  if (bc) bc.onmessage = e => { const d = e.data; if (d && d.to === 'host') deliver(d.m); };
+  function startPeer() {
+    loadScript(PEER_URLS).then(ok => {
+      if (!ok || !window.Peer) { onInfo('nopeer'); return; }
+      const peer = new window.Peer('jpkr-' + room);
+      peer.on('open', () => onInfo('ready'));
+      peer.on('connection', c => c.on('data', d => { if (d && d.pid) conns.set(d.pid, c); deliver(d); }));
+      peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
+      peer.on('error', e => {
+        onInfo('error:' + e.type);
+        if (e.type === 'unavailable-id') setTimeout(() => { try { peer.destroy(); } catch (_) {} startPeer(); }, 4000);
+      });
+    });
+  }
+  startPeer();
+  return { sendTo, broadcast };
+}
+
+function clientNet(room, pid, onMsg, onInfo) {
+  const seen = new Set(), pend = new Map(); let n = 0, conn = null, peer = null, state = 'idle';
+  const bc = 'BroadcastChannel' in window ? new BroadcastChannel('jpkr-' + room) : null;
+  function deliver(m) {
+    if (!m || !m.id || seen.has(m.id)) return; seen.add(m.id);
+    if (m.t === 'ack') { pend.delete(m.ref); return; }
+    onMsg(m);
+  }
+  if (bc) bc.onmessage = e => { const d = e.data; if (d && (d.to === '*' || d.to === pid)) deliver(d.m); };
+  function raw(m) { if (conn && conn.open) try { conn.send(m); } catch (e) {} if (bc) bc.postMessage({ to: 'host', m }); }
+  function send(m) { m.id = pid + '-' + (++n) + rid(2); m.pid = pid; raw(m); return m; }
+  function sendReliable(m) { m.rel = 1; send(m); pend.set(m.id, { m, tries: 0 }); }
+  setInterval(() => pend.forEach((p, id) => { if (++p.tries > 12) pend.delete(id); else raw(p.m); }), 1500);
+
+  function connect() {
+    if (!peer || peer.destroyed || state !== 'idle') return;
+    state = 'connecting';
+    conn = peer.connect('jpkr-' + room, { reliable: true });
+    const fail = () => { state = 'idle'; };
+    conn.on('open', () => { state = 'open'; onInfo('open'); });
+    conn.on('data', deliver);
+    conn.on('close', fail); conn.on('error', fail);
+    setTimeout(() => { if (state === 'connecting') { try { conn.close(); } catch (e) {} fail(); } }, 7000);
+  }
+  loadScript(PEER_URLS).then(ok => {
+    if (!ok || !window.Peer) { onInfo('nopeer'); return; }
+    peer = new window.Peer();
+    peer.on('open', connect);
+    peer.on('error', e => { onInfo('error:' + e.type); state = 'idle'; });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
+    setInterval(connect, 3000);
+  });
+  return { send, sendReliable };
+}
+</script>
+
+<script>
+if (!JOIN) (() => {
+  const MAX_HP = 100;
+  let hp = MAX_HP, dead = false;
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), body = $('phoneBody'), phoneEl = $('phone');
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function fit() { stage.style.transform = `scale(${Math.min(innerWidth / 1280, innerHeight / 720)})`; }
+  addEventListener('resize', fit); fit();
+  $('bossImg').addEventListener('error', () => { $('bossImg').style.display = 'none'; $('phoneMissing').style.display = 'block'; });
+
+  // ---------- music ----------
+  // Tries to start immediately and keeps retrying. Browsers only allow sound without a click if
+  // the browser is configured for it (see notes); otherwise it starts on the very first click/key/touch.
+  const music = $('music'); music.volume = 0.6;
+  const hint = document.createElement('div');
+  hint.textContent = 'Click anywhere for sound';
+  hint.style.cssText = 'position:fixed;right:14px;bottom:14px;z-index:998;display:none;padding:8px 12px;border-radius:8px;background:rgba(0,0,0,.7);color:#fff;font:600 14px system-ui,sans-serif;pointer-events:none';
+  document.body.appendChild(hint);
+  let introActive = true;
+  let musicOn = false, retry = null;
+  const unlockEvents = ['pointerdown', 'mousedown', 'click', 'keydown', 'touchstart'];
+  function startMusic() {
+    if (musicOn || introActive) return;
+    let p; try { p = music.play(); } catch (e) { return; }
+    if (!p || !p.then) return;
+    p.then(() => {
+      musicOn = true; hint.remove(); clearInterval(retry);
+      unlockEvents.forEach(ev => removeEventListener(ev, startMusic, true));
+    }).catch(() => { if (!musicOn) hint.style.display = 'block'; });
+  }
+  startMusic();
+  retry = setInterval(startMusic, 800);
+  ['DOMContentLoaded', 'load', 'pageshow', 'focus'].forEach(ev => addEventListener(ev, startMusic));
+  document.addEventListener('visibilitychange', startMusic);
+  unlockEvents.forEach(ev => addEventListener(ev, startMusic, true));
+
+  // =====================================================================
+  // BURNING FIRE BACKGROUND (heat-propagation fire, low-res canvas scaled up)
+  // =====================================================================
+  const FW = 160, FH = 90;                       // low-res sim, scaled up by CSS
+  const fireC = $('fire'), fctx = fireC.getContext('2d', { alpha: true });
+  const heat = new Float32Array(FW * FH);
+  const fimg = fctx.createImageData(FW, FH);
+  const buf32 = new Uint32Array(fimg.data.buffer);
+  const col = new Float32Array(FW);
+  let flare = 0;
+
+  // fast xorshift RNG (much cheaper than Math.random in the hot loop)
+  let seed = 2463534242;
+  const rand = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+
+  // precomputed colour palette: heat (0..255) -> packed RGBA, no per-pixel maths
+  const LUT = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const h = i / 255;
+    const r = Math.min(255, h * 3.0 * 255) | 0;
+    const g = clamp((h * 3.0 - 1.0) * 255, 0, 255) | 0;
+    const b = clamp((h * 3.0 - 2.1) * 255, 0, 255) | 0;
+    const al = Math.min(255, h * 2.6 * 255) | 0;
+    LUT[i] = ((al << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  }
+
+  function fireStep(time) {
+    const base2 = clamp(0.0135 - flare * 0.0055, 0.004, 0.02) * 2;
+    const last = (FH - 1) * FW;
+    for (let x = 0; x < FW; x++) {
+      col[x] = base2 * (0.55 + 0.9 * (0.5 + 0.5 * Math.sin(x * 0.163 + time * 2.6) * Math.sin(x * 0.059 - time * 1.3 + 1)));
+      heat[last + x] = 0.85 + rand() * 0.15;
+    }
+    for (let y = 0; y < FH - 1; y++) {
+      const row = y * FW, below = row + FW;
+      for (let x = 0; x < FW; x++) {
+        let nx = x + ((rand() * 3) | 0) - 1;
+        nx = nx < 0 ? 0 : nx >= FW ? FW - 1 : nx;
+        const v = heat[below + x] - rand() * col[x];
+        heat[row + nx] = v > 0 ? v : 0;
+      }
+    }
+    for (let i = 0; i < FW * FH; i++) {
+      const h = heat[i];
+      buf32[i] = LUT[h >= 1 ? 255 : (h * 255) | 0];
+    }
+    fctx.putImageData(fimg, 0, 0);
+  }
+
+  // floating embers: pre-rendered glow sprite, drawImage instead of per-frame gradients/arcs
+  const ec = $('embers'), ectx = ec.getContext('2d');
+  const sprite = document.createElement('canvas'); sprite.width = sprite.height = 32;
+  { const g = sprite.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,235,150,1)'); gr.addColorStop(.35, 'rgba(255,150,40,.85)'); gr.addColorStop(1, 'rgba(255,60,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }
+  const MAX_EMBERS = 90, embers = [];
+  function drawEmbers(dt, time) {
+    const n = flare > .3 ? 4 : 1;
+    for (let i = 0; i < n; i++) if (embers.length < MAX_EMBERS && rand() < .5)
+      embers.push({ x: rnd(0, 1280), y: 730, vx: rnd(-30, 30), vy: rnd(-90, -260), life: 0, max: rnd(2.2, 4.5), r: rnd(5, 11), ph: rnd(0, 6.28) });
+    ectx.clearRect(0, 0, 1280, 720);
+    ectx.globalCompositeOperation = 'lighter';
+    for (let i = embers.length - 1; i >= 0; i--) {
+      const e = embers[i]; e.life += dt;
+      if (e.life > e.max) { embers[i] = embers[embers.length - 1]; embers.pop(); continue; }
+      e.x += (e.vx + Math.sin(time * 3 + e.ph) * 40) * dt; e.y += e.vy * dt;
+      const a = 1 - e.life / e.max, r = e.r * (.5 + a);
+      ectx.globalAlpha = a;
+      ectx.drawImage(sprite, e.x - r, e.y - r, r * 2, r * 2);
+    }
+    ectx.globalAlpha = 1; ectx.globalCompositeOperation = 'source-over';
+  }
+
+  // =====================================================================
+  // RUBBERHOSE PHONE: spring physics
+  // =====================================================================
+  function Spring(k, c, v = 0) { return { v, vel: 0, t: v, k, c }; }
+  const S = {
+    x: Spring(70, 5.5), y: Spring(80, 5.5), rot: Spring(60, 4.5),
+    sx: Spring(110, 5.5, 1), sy: Spring(110, 5.5, 1),
+    skew: Spring(55, 4.5), ry: Spring(50, 4.2), rx: Spring(50, 4.2)
+  };
+  const step = (s, dt) => { s.vel += (-s.k * (s.v - s.t) - s.c * s.vel) * dt; s.v += s.vel * dt; };
+
+  let flashAmt = 0, wobble = 0, time = 0, last = performance.now();
+  let D = null, posX = 0, posY = 0, prevX = 0, prevY = 0, fireAcc = 0;
+  const jd = $('jd'), jt = $('jt');
+
+  function frame(now) {
+    const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt;
+
+    if (!D) {
+      // energetic idle: hopping dance on a ~126 bpm beat, swaying and twisting in 3D
+      S.y.t = -Math.abs(Math.sin(time * 4.2)) * 38 + 10;
+      S.x.t = Math.sin(time * 2.1) * 26;
+      S.rot.t = Math.sin(time * 2.1 + .5) * 7;
+      S.skew.t = Math.sin(time * 2.1 + 1.3) * 5;
+      S.ry.t = Math.sin(time * 1.6) * 16;
+      S.rx.t = Math.sin(time * 2.3) * 6;
+      const squash = Math.abs(Math.cos(time * 4.2)) * .06;
+      S.sx.t = 1 + squash; S.sy.t = 1 - squash;
+      for (let i = 0; i < 3; i++) for (const k in S) step(S[k], dt / 3);
+      posX = S.x.v; posY = S.y.v;
+      const stretch = clamp(S.y.vel / 1500, -.34, .34);
+      const sx = Math.max(.35, S.sx.v - stretch * .55), sy = Math.max(.35, S.sy.v + stretch);
+      body.style.transform = `perspective(1100px) translate(${S.x.v}px, ${S.y.v}px) rotateX(${S.rx.v}deg) rotateY(${S.ry.v}deg) rotate(${S.rot.v}deg) skewX(${S.skew.v}deg) scale(${sx}, ${sy})`;
+    } else {
+      D.vy += 2300 * dt; D.x += D.vx * dt; D.y += D.vy * dt; D.rot += D.spin * dt; D.ry += 700 * dt; D.age += dt;
+      posX = D.x; posY = D.y;
+      const sc = Math.max(.25, 1 - D.age * .35);
+      body.style.transform = `perspective(1100px) translate(${D.x}px, ${D.y}px) rotateY(${D.ry}deg) rotate(${D.rot}deg) scale(${sc})`;
+      body.style.opacity = Math.max(0, 1 - Math.max(0, D.age - .9) / .7);
+    }
+
+    // flash + jelly contortion
+    flashAmt = Math.max(0, flashAmt - dt * 3.2);
+    wobble = Math.max(0, wobble - dt * 1.3);
+    body.style.filter = flashAmt > .01 ? `brightness(${1 + flashAmt * 2.6}) saturate(${1 - flashAmt * .7})` : 'none';
+    if (wobble > .02) {
+      jd.setAttribute('scale', (wobble * 26 * (.6 + .4 * Math.sin(time * 28))).toFixed(1));
+      jt.setAttribute('baseFrequency', `${(0.012 + 0.004 * Math.sin(time * 18)).toFixed(4)} ${(0.02 + 0.006 * Math.cos(time * 14)).toFixed(4)}`);
+      phoneEl.style.filter = 'url(#jelly)';
+    } else if (phoneEl.style.filter) phoneEl.style.filter = '';
+
+    // fire
+    flare = Math.max(dead ? 1.6 : 0, flare - dt * 1.1);
+    fireAcc += dt;
+    if (fireAcc >= 1 / 30) { fireAcc = 0; fireStep(time); }   // fire sim at 30fps (looks identical, half the cost)
+    drawEmbers(dt, time);
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(t => { last = t; frame(t); });
+
+  // ---------- hits ----------
+  function kick(big) {
+    const dir = Math.random() < .5 ? -1 : 1, m = big ? 1.5 : 1;
+    S.x.vel   += dir * 1500 * m;
+    S.y.vel   += -800 * m;
+    S.rot.vel += dir * 700 * m;
+    S.skew.vel+= -dir * 420 * m;
+    S.sx.vel  += -7 * m;
+    S.sy.vel  += 8.5 * m;
+    S.ry.vel  += dir * (big ? 1300 : 800);
+    S.rx.vel  += rnd(-500, 500) * m;
+    flashAmt = 1; wobble = big ? 1.4 : 1; flare = Math.max(flare, big ? 1.5 : 1);
+  }
+  function burstFx() {
+    const b = document.createElement('div'); b.className = 'burst';
+    b.style.left = (640 + rnd(-70, 70)) + 'px'; b.style.top = (230 + rnd(-60, 60)) + 'px';
+    stage.appendChild(b); setTimeout(() => b.remove(), 600);
+  }
+
+  // ---------- HP / UI ----------
+  const fmt = v => String(+(+v).toFixed(2));
+  function setHp(v) {
+    hp = clamp(v, 0, MAX_HP);
+    const pct = (hp / MAX_HP) * 100 + '%';
+    $('hpFill').style.width = pct; $('hpTrail').style.width = pct;
+    $('hpText').textContent = fmt(hp) + ' HP';
+  }
+  function retrigger(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+  function floatNumber(n, by) {
+    const d = document.createElement('div');
+    d.className = 'dmg'; d.textContent = '-' + n;
+    if (by) { const sm = document.createElement('small'); sm.textContent = by; d.appendChild(sm); }
+    d.style.left = (640 + 190 + rnd(-60, 60)) + 'px'; d.style.top = (190 + rnd(0, 80)) + 'px';
+    stage.appendChild(d); setTimeout(() => d.remove(), 1200);
+  }
+  function banner(text, ultimate) {
+    const b = $('banner'); b.textContent = text; b.classList.toggle('ultimate', !!ultimate); retrigger(b, 'show');
+  }
+
+  // Public hooks: window.attackBoss(n), window.ultimateAttack(), or postMessage({type:'attack'|'ultimate', damage})
+  // opts: { by:'NAME' (shown on screen), finale:true (can reach 0), ultimate:true }
+  function attack(dmg = 10, opts = {}) {
+    if (dead || phase === 'pres' || phase === 'intro') return;
+    if (opts.ultimate) dmg = hp;
+    else if (opts.finale) { dmg = Math.min(dmg, hp); if (dmg <= 0) return; }
+    else { dmg = Math.min(dmg, hp - 1); if (dmg <= 0) return; }   // story hits stop at 1 HP; the finale finishes him
+    const by = opts.by ? String(opts.by).toUpperCase() : '';
+    banner(opts.ultimate ? 'ULTIMATE KOREAN ATTACK!' : 'KOREAN ATTACK!', opts.ultimate);
+    byline(by ? (opts.ultimate ? by + ' LANDS THE FINAL BLOW!' : by + ' dealt ' + fmt(dmg) + ' damage!') : '');
+    retrigger($('flash'), 'on'); retrigger($('shake'), 'shaking');
+    floatNumber(fmt(dmg), by); burstFx();
+    if (by) addFeed(by, fmt(dmg));
+    setHp(+(hp - dmg).toFixed(3));
+    if (hp <= 0.0005) { setHp(0); return defeat(by); }
+    kick(dmg >= 25);
+    if (phase === 'play' && hp <= 1) goPending();
+  }
+  function defeat(by) {
+    dead = true; flashAmt = 1; wobble = 1.5; flare = 2.2;
+    D = { x: S.x.v, y: S.y.v, rot: S.rot.v, ry: S.ry.v, vx: 520, vy: -1200, spin: 520, age: 0 };
+    finishGame(by);
+    setTimeout(() => $('victory').classList.add('show'), 1700);
+  }
+  function reset() {
+    dead = false; D = null; body.style.opacity = 1; flare = 0;
+    for (const k in S) S[k].vel = 0;
+    S.x.v = S.y.v = S.rot.v = S.skew.v = S.ry.v = S.rx.v = 0; S.sx.v = S.sy.v = 1;
+    posX = posY = prevX = prevY = 0;
+    $('victory').classList.remove('show'); setHp(MAX_HP); hostReset();
+  }
+
+  // =====================================================================
+  // MULTIPLAYER HOST: phones -> this big screen
+  // phases: play (story round) -> pending (1 HP) -> scan (QR) -> round (15 s) -> done
+  // =====================================================================
+  const ROOM = (() => { let r = sessionStorage.getItem('jp_room'); if (!r) { r = rid(5); sessionStorage.setItem('jp_room', r); } return r; })();
+  let lastHitter = null, phase = 'pres', finalBy = '', roundStartAt = 0, roundEndsAt = 0, finaleDmg = 0, scanIv = null, roundIv = null, pendTO = null;
+  const players = new Map();                                   // pid -> {name, hits, seen}
+  const cleanName = s => (String(s || '').replace(/[<>&]/g, '').trim().slice(0, 12)) || 'PLAYER';
+  const connected = () => [...players.values()].filter(p => Date.now() - p.seen < 15000).length;
+  const QR_TITLES = { pres: '', intro: '', play: 'PLAYER: SCAN TO JOIN', pending: '', scan: 'SCAN TO FIGHT!', round: 'LATE? SCAN IN!', done: '' };
+  function setPhase(p) { phase = p; stage.className = 'ph-' + p; $('qrTitle').textContent = QR_TITLES[p] || ''; }
+  // ---- scoring: 100 per correct sentence + streak bonus (+25 per streak step, max +100); +500 for the final blow ----
+  const MEDALS = ['', '', ''];
+  const ranked = () => [...players.entries()].sort((a, b) => b[1].points - a[1].points || b[1].hits - a[1].hits);
+  function board(n = 5) {
+    return ranked().filter(([, p]) => p.points > 0).slice(0, n).map(([, p]) => ({ name: p.name.toUpperCase(), hits: p.hits, points: p.points }));
+  }
+  const lbMsg = () => { const ranks = {}; ranked().forEach(([id, p], i) => { ranks[id] = [i + 1, p.points]; }); return { t: 'lb', top: board(5), ranks }; };
+  const sendLb = () => net.broadcast(lbMsg());
+  const loadHof = () => { try { return JSON.parse(localStorage.getItem('jp_hof') || '[]'); } catch (e) { return []; } };
+  function saveHof() {
+    const hof = loadHof();
+    players.forEach(p => { if (p.points <= 0) return; const n = p.name.toUpperCase(), e = hof.find(x => x.name === n); if (e) e.points = Math.max(e.points, p.points); else hof.push({ name: n, points: p.points }); });
+    hof.sort((a, b) => b.points - a.points); localStorage.setItem('jp_hof', JSON.stringify(hof.slice(0, 20))); return hof;
+  }
+  function fillOl(ol, rows, prev) {
+    ol.innerHTML = '';
+    if (!rows.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'No points yet…'; ol.appendChild(li); return; }
+    rows.forEach((r, i) => {
+      const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span');
+      a.textContent = (MEDALS[i] || (i + 1) + '.') + ' ' + r.name; b.textContent = r.points;
+      if (prev && prev[r.name] !== r.points) li.className = 'bump';
+      li.append(a, b); ol.appendChild(li);
+    });
+  }
+  let prevPts = {};
+  function renderLb() {
+    const rows = board(5); fillOl($('lbList'), rows, prevPts);
+    prevPts = {}; board(50).forEach(r => { prevPts[r.name] = r.points; });
+    if ($('lbFull').classList.contains('show')) { fillOl($('lbfList'), board(8)); fillOl($('lbfHall'), loadHof().slice(0, 8)); }
+  }
+  renderLb();
+  function snapshot() {
+    const s = { phase, hp: +hp.toFixed(2) }, now = Date.now();
+    if (phase === 'round') { s.countdown = Math.max(0, roundStartAt - now); s.duration = Math.max(0, roundEndsAt - Math.max(now, roundStartAt)); }
+    if (phase === 'done') { s.board = board(8); s.finalBy = finalBy; }
+    return s;
+  }
+  const broadcastPhase = () => net.broadcast(Object.assign({ t: 'phase' }, snapshot()));
+  const sendHp = () => { if (!dead) net.broadcast({ t: 'hp', hp: +hp.toFixed(2) }); };
+
+  const net = hostNet(ROOM, onPhoneMsg, s => {
+    $('qrStatus').textContent = s === 'ready' ? 'online' : s === 'nopeer' ? 'offline: phones on other devices cannot connect' : (s.startsWith('error') ? '' + s : '');
+  });
+  function onPhoneMsg(m) {
+    if (m.t === 'hello') {
+      let pl = players.get(m.pid); if (!pl) { pl = { name: '', hits: 0, points: 0, best: 0, seen: 0 }; players.set(m.pid, pl); }
+      pl.name = cleanName(m.name); pl.seen = Date.now();
+      net.sendTo(m.pid, Object.assign({ t: 'welcome' }, snapshot())); net.sendTo(m.pid, lbMsg()); renderLb();
+    } else if (m.t === 'hit') {
+      const pl = players.get(m.pid); if (!pl) return; pl.seen = Date.now();
+      if (dead) return;
+      const streak = Math.max(1, Math.min(+m.streak || 1, 20)), pts = 100 + Math.min(streak - 1, 4) * 25;
+      if (phase === 'play' || (phase === 'round' && Date.now() >= roundStartAt - 300)) {
+        pl.hits++; pl.points += pts; pl.best = Math.max(pl.best, streak); lastHitter = pl;
+        if (phase === 'play') attack(CFG.HIT_DMG, { by: pl.name }); else attack(finaleDmg, { by: pl.name, finale: true });
+        if (!dead) sendHp(); renderLb(); sendLb();
+      }
+    }
+  }
+
+  // ---- QR code ----
+  function baseUrl() {
+    const q = new URLSearchParams(location.search).get('host');
+    return q || localStorage.getItem('jp_base') || location.href.split(/[?#]/)[0];
+  }
+  const joinUrl = () => { const b = baseUrl(); return b + (b.includes('?') ? '&' : '?') + 'join=' + ROOM; };
+  function renderQR() {
+    const url = joinUrl(), box = $('qrImg'); box.innerHTML = '';
+    $('qrUrl').textContent = url.replace(/^https?:\/\//, '');
+    $('qrTip').textContent = /^(file:|http:\/\/(localhost|127\.|0\.0\.0\.0))/.test(url) ? "Phones can't open this link. Press U to enter your public web address." : '';
+    if (window.QRCode) new QRCode(box, { text: url, width: 256, height: 256, correctLevel: QRCode.CorrectLevel.M });
+    else box.textContent = 'QR library not loaded (go online)';
+  }
+  renderQR(); loadScript(QR_URLS).then(renderQR);
+  setInterval(() => { $('qrCount').textContent = '' + connected() + ' connected'; }, 1000);
+
+  // ---- who-hit-him feed + attacker name on the big screen ----
+  function addFeed(name, dmg) {
+    const f = $('feed'), d = document.createElement('div');
+    d.className = 'feedItem'; d.textContent = '' + name + '  -' + dmg; f.appendChild(d);
+    while (f.children.length > 5) f.firstChild.remove();
+    setTimeout(() => d.remove(), 7000);
+  }
+  function byline(text) { const b = $('byline'); b.textContent = text; if (text) retrigger(b, 'show'); }
+
+  // ---- finale flow ----
+  function goPending() {
+    if (phase !== 'play') return;
+    setPhase('pending'); broadcastPhase(); banner('1 HP LEFT!', true);
+    pendTO = setTimeout(startScan, 2600);
+  }
+  function startScan() {
+    if (dead || (phase !== 'pending' && phase !== 'play')) return;
+    clearTimeout(pendTO); setPhase('scan'); broadcastPhase();
+    $('fTitle').innerHTML = 'SCAN TO<br><b>FINISH</b><br>HIM';
+    let left = CFG.SCAN_SECS; $('fLabel').textContent = 'ROUND STARTS IN'; $('fTimer').textContent = left;
+    clearInterval(scanIv);
+    scanIv = setInterval(() => { left--; $('fTimer').textContent = Math.max(0, left); if (left <= 0) startRound(); }, 1000);
+  }
+  function startRound() {
+    if (phase !== 'scan') return;
+    clearInterval(scanIv); setPhase('round');
+    const needed = clamp(Math.max(connected(), 1) * CFG.HITS_PER_PLAYER, CFG.MIN_FINISH_HITS, 60);
+    finaleDmg = hp / needed;
+    roundStartAt = Date.now() + CFG.COUNTDOWN_SECS * 1000; roundEndsAt = roundStartAt + CFG.ROUND_SECS * 1000;
+    $('fTitle').innerHTML = 'FINISH<br><b>HIM!</b>';
+    broadcastPhase(); clearInterval(roundIv); roundIv = setInterval(tickRound, 100); tickRound();
+  }
+  function tickRound() {
+    const now = Date.now();
+    if (now < roundStartAt) { $('fLabel').textContent = 'GET READY'; $('fTimer').textContent = Math.ceil((roundStartAt - now) / 1000); }
+    else if (now < roundEndsAt) { $('fLabel').textContent = 'TIME LEFT'; $('fTimer').textContent = '' + Math.ceil((roundEndsAt - now) / 1000); }
+    else { clearInterval(roundIv); if (!dead) attack(0, { ultimate: true, by: 'THE CLASS' }); }
+  }
+  function forceFinale() {
+    if (dead) return; clearTimeout(pendTO);
+    if (hp > 1) setHp(1);
+    if (phase === 'play' || phase === 'pending') startScan();
+  }
+  function finishGame(by) {
+    clearInterval(scanIv); clearInterval(roundIv); clearTimeout(pendTO);
+    finalBy = by || ''; setPhase('done');
+    if (lastHitter && by && by !== 'THE CLASS') lastHitter.points += 500;      // final-blow bonus
+    $('vFinal').textContent = finalBy ? 'Final blow: ' + finalBy + (finalBy !== 'THE CLASS' ? ' (+500)' : '') : '';
+    const hof = saveHof();
+    fillOl($('vBoard'), board(6)); fillOl($('vHall'), hof.slice(0, 6));
+    renderLb(); sendLb(); broadcastPhase();
+  }
+  // ---- intro video (Incoming.mp4): plays, then fades into the boss fight ----
+  const introEl = $('intro'), vid = $('introVid');
+  let introDone = false;
+  function endIntro() {
+    if (introDone) return; introDone = true;
+    introEl.classList.add('fade'); setTimeout(() => introEl.remove(), 1500);
+    introActive = false; setPhase('play'); broadcastPhase(); startMusic();
+  }
+  function tryPlayIntro() {
+    if (introDone) return;
+    let pr; try { pr = vid.play(); } catch (e) { return; }
+    if (pr && pr.then) pr.then(() => { $('introTap').style.display = 'none'; unlockEvents.forEach(ev => removeEventListener(ev, tryPlayIntro, true)); })
+      .catch(() => { $('introTap').style.display = 'block'; });
+  }
+  vid.addEventListener('ended', endIntro);
+  vid.addEventListener('error', () => { missingVid = true; if (presDone) endIntro(); });   // video missing -> straight to the fight
+
+  // =====================================================================
+  // FIRE PRESENTATION (plays first): Korean + English, voiced by 1.wav, 2.wav ...
+  // ✏️ EDIT HERE. n = number of the script item/recording. Each slide plays its own .wav,
+  // then moves on by itself. Item 4 (phone number) is skipped on purpose.
+  // If your recordings are numbered WITHOUT a slot for the phone number, set PHONE_SLOT_RECORDED = false
+  // (everything after item 4 then shifts down by one: 4.wav = "not Japanese", and so on).
+  // ---------------------------------------------------------------------
+  const PHONE_SLOT_RECORDED = true;
+  const PRES_SLIDES = [
+    { n: 1,  tag: 'GREETING',    lines: [{ ko: '안녕하세요! 반갑습니다.',   en: 'Hello. Nice to meet you.' }] },
+    { n: 3,  tag: 'SCHOOL YEAR', lines: [{ ko: '저는 칠 학년이에요.',       en: "I'm in 7th grade." }] },
+    { n: 2,  tag: 'NAME',        lines: [{ ko: '저는 피터예요.',            en: 'I am Peter.' }] },
+    { n: 5,  tag: 'NATIONALITY', lines: [{ ko: '저는 일본 사람이 아니에요.', en: "I'm not Japanese." }] },
+    { n: 6,  tag: 'NATIONALITY', lines: [{ ko: '한국 사람이에요.',          en: "I'm Korean." }] },
+    { n: 7,  tag: 'NATIONALITY', lines: [{ ko: '율 씨도 한국 사람이에요.', en: 'Yule is also Korean.' }] },
+    { n: 8,  tag: 'VERBS',       lines: [{ ko: '저는 역사를 공부해요.',      en: 'I study history.' }, { ko: '그리고 음식을 먹어요.',       en: 'And I eat food.' }] },
+    { n: 9,  tag: 'ADJECTIVES',  lines: [{ ko: '학교 식당 음식이 맛있어요.', en: 'The school cafeteria food is tasty.' }, { ko: '그리고 싸요.',            en: 'And it is cheap.' }] },
+    { n: 10, tag: 'LIKES',       lines: [{ ko: '저는 주스가 좋아요.',        en: 'I like juice.' }, { ko: '그리고 음식도 좋아요.',       en: 'And I like food too.' }] },
+    { n: 11, tag: 'DISLIKES',    lines: [{ ko: '저는 학교가 안 좋아요.',     en: "I don't like school." }, { ko: '그리고 숙제도 안 좋아요.',  en: "And I don't like homework either." }] },
+    { n: 12, tag: 'CLOSING',     lines: [{ ko: '감사합니다!',               en: 'Thank you!' }] }
+  ];
+  const audioFile = s => ((s.n > 4 && !PHONE_SLOT_RECORDED) ? s.n - 1 : s.n) + '.wav';
+
+  const presEl = $('pres'), pSlide = $('pSlide'), fcv = $('fireCv'), fcx = fcv.getContext('2d');
+  let presDone = false, presActive = false, presIdx = -1, presTok = 0, presAudio = null, presTO = null, missingVid = false;
+
+  // ---- fire engine ----
+  let p_FW = 0, p_FH = 0, p_dpr = 1, p_fraf = 0, p_flast = 0, p_ftime = 0, p_heat = 1, p_boost = 0, p_accF = 0, p_accE = 0;
+  function p_fresize() { p_dpr = Math.min(window.devicePixelRatio || 1, 1.5); p_FW = fcv.width = Math.floor(innerWidth * p_dpr); p_FH = fcv.height = Math.floor(innerHeight * p_dpr); }
+  p_fresize(); addEventListener('resize', p_fresize);
+  const p_KEYS = [[255, 175, 60], [255, 120, 20], [225, 65, 5], [150, 24, 0], [55, 7, 0]], p_NS = 22, p_sprites = [];
+  for (let i = 0; i < p_NS; i++) {
+    const t = i / (p_NS - 1) * (p_KEYS.length - 1), a = Math.floor(t), f = t - a, k1 = p_KEYS[a], k2 = p_KEYS[Math.min(a + 1, p_KEYS.length - 1)];
+    const c = k1.map((v, j) => Math.round(v + (k2[j] - v) * f)).join(',');
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(' + c + ',1)'); gr.addColorStop(.35, 'rgba(' + c + ',.55)'); gr.addColorStop(1, 'rgba(' + c + ',0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64); p_sprites.push(cv);
+  }
+  const p_flames = [], p_embers = [];
+  function p_addFlame(x, y, power) { if (p_flames.length < 1700) p_flames.push({ x, y, vx: (Math.random() - .5) * 70 * p_dpr, vy: -(110 + Math.random() * 250) * p_dpr * power, life: 0, max: .75 + Math.random() * .65, s: (50 + Math.random() * 95) * p_dpr, ph: Math.random() * 6.28 }); }
+  function p_addEmber(x, y, fast) { if (p_embers.length < 500) p_embers.push({ x, y, vx: (Math.random() - .5) * (fast ? 1000 : 140) * p_dpr, vy: -(90 + Math.random() * (fast ? 1000 : 340)) * p_dpr, life: 0, max: 1.6 + Math.random() * 2.6, s: (3 + Math.random() * 7) * p_dpr, ph: Math.random() * 6.28 }); }
+  function p_burst(fx, fy, n) {
+    const x = (fx == null ? .5 : fx) * p_FW, y = (fy == null ? .55 : fy) * p_FH;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28, v = (250 + Math.random() * 950) * p_dpr;
+      p_flames.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120 * p_dpr, life: 0, max: .55 + Math.random() * .7, s: (35 + Math.random() * 85) * p_dpr, ph: Math.random() * 6.28 });
+      if (i % 2 === 0) p_addEmber(x, y, true);
+    }
+    p_boost = Math.max(p_boost, 2.2);
+  }
+  function p_fframe(ts) {
+    p_fraf = requestAnimationFrame(p_fframe);
+    const dt = Math.min(.05, (ts - p_flast) / 1000 || .016); p_flast = ts; p_ftime += dt;
+    p_boost = Math.max(0, p_boost - dt * 1.6);
+    const h = p_heat + p_boost;
+    fcx.globalCompositeOperation = 'source-over'; fcx.clearRect(0, 0, p_FW, p_FH); fcx.globalCompositeOperation = 'lighter';
+    p_accF += 430 * h * dt; p_accE += 55 * h * dt;
+    while (p_accF >= 1) { p_accF--; const r = Math.random(), edge = r < .2, x = edge ? (r < .1 ? Math.random() * .2 : 1 - Math.random() * .2) * p_FW : Math.random() * p_FW; p_addFlame(x, p_FH + 24 * p_dpr, edge ? 1.5 : .85 + Math.random() * .25); }
+    while (p_accE >= 1) { p_accE--; p_addEmber(Math.random() * p_FW, p_FH + 10 * p_dpr, false); }
+    for (let i = p_flames.length - 1; i >= 0; i--) {
+      const p = p_flames[i]; p.life += dt; const t = p.life / p.max;
+      if (t >= 1) { p_flames.splice(i, 1); continue; }
+      p.vy *= 1 - .55 * dt; p.vx *= 1 - .9 * dt; p.vy -= 160 * p_dpr * dt;
+      p.x += (p.vx + Math.sin(p_ftime * 3 + p.ph) * 55 * p_dpr) * dt; p.y += p.vy * dt;
+      const sz = p.s * (1 - t * .65), idx = Math.min(p_NS - 1, Math.floor(Math.pow(t, .8) * p_NS));
+      fcx.globalAlpha = Math.min(1, (1 - t) * 1.1, t * 5 + .12) * .17; fcx.drawImage(p_sprites[idx], p.x - sz, p.y - sz, sz * 2, sz * 2);
+    }
+    for (let i = p_embers.length - 1; i >= 0; i--) {
+      const p = p_embers[i]; p.life += dt; const t = p.life / p.max;
+      if (t >= 1) { p_embers.splice(i, 1); continue; }
+      p.vx *= 1 - .6 * dt; p.x += (p.vx + Math.sin(p_ftime * 2.2 + p.ph) * 60 * p_dpr) * dt; p.y += p.vy * dt;
+      const sz = p.s * (1 - t * .5) * 2.6;
+      fcx.globalAlpha = (1 - t) * (.55 + .45 * Math.sin(p_ftime * 18 + p.ph)); fcx.drawImage(p_sprites[t < .5 ? 1 : 2], p.x - sz, p.y - sz, sz * 2, sz * 2);
+    }
+    fcx.globalAlpha = 1;
+  }
+  p_fraf = requestAnimationFrame(p_fframe);
+  function p_ring() { const r = document.createElement('div'); r.className = 'pRing'; presEl.appendChild(r); setTimeout(() => r.remove(), 1100); }
+  function p_blast(big) {
+    p_burst(.5, .55, big ? 260 : 150); retrigger($('pFlash'), 'go'); retrigger(presEl, 'shake');
+  }
+
+  // ---- title screen ----
+  function p_fireWord(text, size, startDelay) {
+    const d = document.createElement('div'); d.className = 'pKo'; d.style.fontSize = size;
+    [...text].forEach((ch, i) => { const s = document.createElement('span'); s.className = 'pCh' + (ch === ' ' ? ' sp' : ''); s.textContent = ch === ' ' ? '\u00A0' : ch; s.style.setProperty('--d', (startDelay + i * .04) + 's'); s.style.setProperty('--f', (-Math.random() * 2) + 's'); s.style.setProperty('--r', (Math.random() * 60 - 30) + 'deg'); d.appendChild(s); });
+    return d;
+  }
+  const p_tl = $('pTitle'); p_tl.append(p_fireWord("PETER'S", 'inherit', .1), p_fireWord('PRESENTATION', 'inherit', .5));
+  const p_prog = $('pProg'); PRES_SLIDES.forEach(() => p_prog.appendChild(document.createElement('i')));
+
+  // ---- slides ----
+  function p_build(sl) {
+    pSlide.innerHTML = '';
+    const tag = document.createElement('div'); tag.className = 'pTag'; tag.textContent = sl.tag; pSlide.appendChild(tag);
+    const vw = innerWidth, vh = innerHeight, n = sl.lines.length;
+    sl.lines.forEach((ln, li) => {
+      const maxKo = n === 1 ? vh * .2 : vh * .135;
+      const fs = Math.min(maxKo, vw * .9 / (ln.ko.length * 1.02));
+      const pair = document.createElement('div'); pair.className = 'pPair';
+      const base = .35 + li * 1.1, ko = p_fireWord(ln.ko, fs + 'px', base);
+      const en = document.createElement('div'); en.className = 'pEn'; en.textContent = ln.en;
+      en.style.fontSize = Math.min(fs * .36, vw * .9 / (ln.en.length * .55), vh * .06) + 'px';
+      en.style.setProperty('--ed', (base + ln.ko.length * .04 + .5) + 's');
+      pair.append(ko, en); pSlide.appendChild(pair);
+    });
+    [...p_prog.children].forEach((el, i) => { el.className = i < presIdx ? 'on' : (i === presIdx ? 'cur' : ''); });
+    $('pNum').textContent = String(presIdx + 1).padStart(2, '0') + ' / ' + String(PRES_SLIDES.length).padStart(2, '0');
+  }
+  function p_show(i) {
+    clearTimeout(presTO); if (presAudio) { try { presAudio.pause(); } catch (e) {} presAudio = null; }
+    presIdx = i; const my = ++presTok, sl = PRES_SLIDES[i];
+    const go = () => {
+      if (my !== presTok) return;
+      p_build(sl); p_blast(i === 0);
+      const chars = sl.lines.reduce((a, l) => a + l.ko.length + l.en.length, 0);
+      let settled = false;
+      const fallback = () => { if (settled || my !== presTok) return; settled = true; };
+      const a = new Audio(audioFile(sl)); a.preload = 'auto'; presAudio = a;
+      a.addEventListener('ended', () => { if (settled || my !== presTok) return; settled = true; });
+      a.addEventListener('error', fallback);
+      setTimeout(() => { if (my === presTok && !settled) { const pr = a.play(); if (pr && pr.catch) pr.catch(fallback); } }, 650);
+    };
+    if (pSlide.children.length) { pSlide.classList.add('out'); p_burst(.5, .5, 70); presTO = setTimeout(() => { pSlide.classList.remove('out'); go(); }, 650); }
+    else go();
+  }
+  let lastNav = 0;
+  function p_next() { if (!presActive) return; const now = Date.now(); if (now - lastNav < 800) return; lastNav = now; if (presIdx + 1 >= PRES_SLIDES.length) { p_blast(true); presTO = setTimeout(() => endPres(), 900); } else p_show(presIdx + 1); }
+  function p_prev() { if (presActive && presIdx > 0) p_show(presIdx - 1); }
+  function p_beginPres() {
+    if (presActive || presDone) return; presActive = true; p_heat = 1.1;
+    $('pStart').classList.add('gone'); p_blast(true); setTimeout(() => p_show(0), 500);
+  }
+  $('pStart').addEventListener('click', p_beginPres);
+  presEl.addEventListener('click', e => { if (presActive && !e.target.closest('#pStart')) p_next(); });
+  addEventListener('keydown', e => {
+    if (presDone) return;
+    if (!presActive) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); p_beginPres(); } return; }
+    if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); p_next(); } else if (e.key === 'ArrowLeft') p_prev();
+  });
+  function endPres(skipVideo) {
+    if (presDone) return; presDone = true; presActive = false; presTok++; clearTimeout(presTO);
+    if (presAudio) { try { presAudio.pause(); } catch (e) {} }
+    presEl.classList.add('fade'); setTimeout(() => { presEl.remove(); cancelAnimationFrame(p_fraf); }, 1400);
+    if (!skipVideo) beginIntro();
+  }
+  function beginIntro() {
+    if (introDone) return;
+    if (missingVid) { endIntro(); return; }
+    setPhase('intro'); broadcastPhase();
+    unlockEvents.forEach(ev => addEventListener(ev, tryPlayIntro, true)); tryPlayIntro();
+  }
+
+  function hostReset() {
+    if (!presDone) endPres(true);
+    if (!introDone) endIntro();
+    clearInterval(scanIv); clearInterval(roundIv); clearTimeout(pendTO);
+    players.forEach(p => { p.hits = 0; p.points = 0; p.best = 0; }); lastHitter = null; prevPts = {};
+    finalBy = ''; $('feed').innerHTML = ''; $('vFinal').textContent = ''; $('vBoard').innerHTML = ''; $('vHall').innerHTML = '';
+    setPhase('play'); broadcastPhase(); renderLb(); sendLb();
+  }
+
+  window.attackBoss = d => attack(d);
+  window.ultimateAttack = () => attack(0, { ultimate: true });
+  addEventListener('message', e => {
+    const m = e.data || {};
+    if (m.type === 'attack') attack(m.damage || 10);
+    if (m.type === 'ultimate') attack(0, { ultimate: true });
+  });
+
+  $('bAttack').onclick = () => attack(10);
+  $('bBig').onclick = () => attack(25);
+  $('bOne').onclick = () => { if (!dead) { setHp(1); goPending(); } };
+  $('bScan').onclick = forceFinale;
+  $('bIntro').onclick = () => { if (!presDone) endPres(true); endIntro(); };
+  $('bPres').onclick = () => endPres();
+  $('bHof').onclick = () => { localStorage.removeItem('jp_hof'); renderLb(); };
+  $('bRound').onclick = () => { if (phase === 'play' || phase === 'pending') forceFinale(); startRound(); };
+  $('bUlt').onclick = () => attack(0, { ultimate: true });
+  $('bReset').onclick = reset;
+  addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (k === 'h') { const d = $('debug'); d.style.display = getComputedStyle(d).display === 'none' ? 'flex' : 'none'; }
+    if (k === 'm') music.muted = !music.muted;
+    if (k === 'p') endPres();
+    if (k === 'i') { if (!presDone) endPres(true); endIntro(); }
+    if (k === 'g') { if (phase === 'play' || phase === 'pending') forceFinale(); startRound(); }
+    if (k === 'l') { $('lbFull').classList.toggle('show'); renderLb(); }
+    if (k === 'q') $('qrBox').classList.toggle('hide');
+    if (k === 'u') { const v = prompt('Public web address where phones can open this page\n(e.g. https://yourname.github.io/korean-fight/index.html):', baseUrl()); if (v) { localStorage.setItem('jp_base', v.trim()); renderQR(); } }
+    if (e.code === 'Space') { e.preventDefault(); attack(10); }
+  });
+  setHp(MAX_HP);
+})();
+</script>
+<script>
+// =====================================================================
+// PHONE GAME (opened by the QR code): build Korean sentences from tiles
+// =====================================================================
+if (JOIN) (() => {
+  const $ = id => document.getElementById(id);
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const fmt = v => String(+(+v).toFixed(2));
+  const SCREENS = ['sJoin', 'sWait', 'sGame', 'sDone'];
+  const show = id => SCREENS.forEach(s => { $(s).hidden = s !== id; });
+
+  let pid = sessionStorage.getItem('jp_pid'); if (!pid) { pid = rid(6); sessionStorage.setItem('jp_pid', pid); }
+  let name = localStorage.getItem('jp_name') || '';
+  let phase = 'join', mode = 'story', net = null, connected = false;
+  let hits = 0, streak = 0, lb = null, deck = [], cur = null, lastQ = null, tiles = [], built = [], locked = false, tries = 0, roundEnd = 0, roundStart = 0, tickIv = null;
+
+  $('nameIn').value = name;
+  const wait = (title, big, sub) => { $('wTitle').textContent = title || ''; $('wBig').textContent = big || ''; $('wSub').textContent = sub || ''; show('sWait'); };
+  const inGame = () => !$('sGame').hidden;
+
+  const me = () => lb && lb.ranks && lb.ranks[pid];
+  function updateMeta() { const r = me(); $('gHits').textContent = r && r[1] > 0 ? '#' + r[0] + ' · ' + r[1] : '' + hits; }
+  function setHp(v) {
+    if (v == null) return;
+    $('pHpFill').style.width = Math.max(0, Math.min(100, v)) + '%';
+    $('pHpText').textContent = fmt(v) + ' HP';
+  }
+
+  // ---------- join ----------
+  $('joinBtn').onclick = () => {
+    name = ($('nameIn').value || '').trim().slice(0, 12) || 'PLAYER';
+    localStorage.setItem('jp_name', name);
+    wait('CONNECTING…', '', 'Finding the big screen');
+    net = clientNet(JOIN, pid, onHost, () => {});
+    const hello = () => net.send({ t: 'hello', name });
+    hello(); setInterval(hello, 4000);                         // also works as a heartbeat / reconnect
+    setTimeout(() => { if (!connected) wait("CAN'T FIND THE BIG SCREEN", '', 'Check your Wi-Fi/data, then reload this page.'); }, 12000);
+  };
+
+  // ---------- messages from the big screen ----------
+  function onHost(m) {
+    if (m.t === 'hp') { setHp(m.hp); return; }
+    if (m.t === 'lb') { lb = m; updateMeta(); return; }
+    if (m.t === 'welcome' || m.t === 'phase') { if (m.t === 'welcome') connected = true; applyPhase(m); }
+  }
+  function applyPhase(m) {
+    setHp(m.hp);
+    if (m.phase === phase) return;
+    phase = m.phase; clearInterval(tickIv);
+    if (phase === 'play') { mode = 'story'; deck = []; hits = 0; streak = 0; updateMeta(); show('sGame'); nextQ(); }
+    else if (phase === 'pres') wait('WATCH THE PRESENTATION', '', 'Listen to Peter and remember what he says. Questions are coming!');
+    else if (phase === 'intro') wait('LOOK AT THE BIG SCREEN!', '', 'The fight starts after the video.');
+    else if (phase === 'pending') wait('1 HP LEFT!', '', 'Look at the big screen…');
+    else if (phase === 'scan') wait('GET READY!', '', 'The finale is starting. Build the Korean sentences as fast as you can!');
+    else if (phase === 'round') startRound(m.countdown || 0, m.duration || 0);
+    else if (phase === 'done') showDone(m);
+  }
+
+  // ---------- finale timing ----------
+  function startRound(cd, dur) {
+    mode = 'rapid'; deck = [];
+    if (dur <= 0) { wait('TOO LATE!', '', 'The round is over. Watch the big screen!'); return; }
+    roundStart = Date.now() + cd; roundEnd = roundStart + dur;
+    let started = false;
+    const tick = () => {
+      const now = Date.now();
+      if (now < roundStart) wait('GET READY!', Math.ceil((roundStart - now) / 1000), '');
+      else if (now < roundEnd) {
+        if (!started) { started = true; show('sGame'); nextQ(); }
+        $('gTimer').textContent = '' + Math.ceil((roundEnd - now) / 1000);
+      } else { clearInterval(tickIv); locked = true; wait('TIME!', '', 'Look at the big screen!'); }
+    };
+    tick(); tickIv = setInterval(tick, 100);
+  }
+
+  // ---------- question engine ----------
+  function nextQ() {
+    if (!deck.length) deck = shuffle((mode === 'story' ? STORY_QUESTIONS : RAPID_QUESTIONS).slice());
+    let q = deck.pop();
+    if (q === lastQ && deck.length) { const q2 = deck.pop(); deck.unshift(q); q = q2; }
+    lastQ = cur = q; tries = 0; locked = false; built = [];
+    const base = mode === 'story' ? [...norm(q.ko)] : q.pieces.slice();
+    tiles = base.concat(q.d || []).map((t, i) => ({ id: i, t }));
+    let n = 0; do { shuffle(tiles); } while (n++ < 8 && tiles.map(x => x.t).join('') === norm(q.ko));
+    $('gTag').textContent = mode === 'story' ? "PETER'S PRESENTATION" : 'RAPID FIRE';
+    $('gTimer').style.display = mode === 'rapid' ? '' : 'none';
+    $('gQ').textContent = q.en;
+    $('gFb').className = ''; $('gFb').textContent = '';
+    $('gAns').className = mode === 'story' ? 'syl' : ''; $('gBank').className = mode === 'story' ? 'syl' : '';
+    $('checkBtn').style.display = mode === 'rapid' ? 'none' : '';
+    render();
+  }
+  const tile = id => tiles.find(t => t.id === id);
+  function render() {
+    const ans = $('gAns'), bank = $('gBank'); ans.innerHTML = ''; bank.innerHTML = '';
+    built.forEach((id, i) => {
+      const b = document.createElement('button'); b.className = 'tile'; b.textContent = tile(id).t;
+      b.onclick = () => { if (locked) return; built.splice(i, 1); render(); }; ans.appendChild(b);
+    });
+    tiles.forEach(t => {
+      const b = document.createElement('button'); b.className = 'tile' + (built.includes(t.id) ? ' used' : ''); b.textContent = t.t;
+      b.onclick = () => {
+        if (locked || built.includes(t.id)) return;
+        built.push(t.id); render();
+        if (mode === 'rapid' && built.length >= cur.pieces.length) check();   // rapid fire: auto-check
+      };
+      bank.appendChild(b);
+    });
+  }
+  $('clearBtn').onclick = () => { if (!locked) { built = []; render(); } };
+  $('skipBtn').onclick = () => { if (locked) return; streak = 0; updateMeta(); nextQ(); };
+  $('checkBtn').onclick = () => check();
+
+  function check() {
+    if (locked || !cur || !built.length) return;
+    const guess = built.map(id => tile(id).t).join('');
+    const ok = [cur.ko].concat(cur.alt || []).map(norm).includes(guess);
+    locked = true;
+    if (ok) {
+      hits++; streak++; updateMeta();
+      $('gAns').classList.add('ok');
+      $('gFb').className = 'good';
+      $('gFb').innerHTML = (mode === 'story' ? '✓ CORRECT<br>ATTACK SENT!' : '✓ CORRECT — ATTACK!') + '<span class="look">Look at the big screen!</span><small>' + cur.ko + (streak >= 2 ? ' · x' + streak + ' streak!' : '') + '</small>';
+      net.sendReliable({ t: 'hit', q: cur.en, streak });
+      if (navigator.vibrate) navigator.vibrate(60);
+      setTimeout(() => { if (inGame() && locked) nextQ(); }, mode === 'story' ? 1500 : 650);
+    } else {
+      tries++; streak = 0;
+      $('gAns').classList.add('bad');
+      $('gFb').className = 'badc';
+      $('gFb').innerHTML = '✗ NOT QUITE — TRY AGAIN' + (mode === 'story' && cur.hint ? '<small>' + cur.hint + '</small>' : '');
+      if (navigator.vibrate) navigator.vibrate([40, 40, 40]);
+      setTimeout(() => { if (!inGame()) return; built = []; locked = false; $('gAns').classList.remove('bad'); render(); }, mode === 'story' ? 1100 : 450);
+    }
+  }
+
+  // ---------- finished ----------
+  function showDone(m) {
+    $('dTitle').textContent = 'JOHN PORK DEFEATED!';
+    $('dFinal').textContent = m.finalBy ? 'Final blow: ' + m.finalBy : '';
+    const r = me();
+    $('dHits').textContent = 'You landed ' + hits + ' hit' + (hits === 1 ? '' : 's') + (r ? ' · Rank #' + r[0] + ' · ' + r[1] + ' pts' : '') + '. 감사합니다!';
+    const ol = $('dBoard'); ol.innerHTML = '';
+    (m.board || []).forEach((x, i) => { const li = document.createElement('li'); li.textContent = (['','',''][i] || (i + 1) + '.') + ' ' + x.name + ' — '; const s = document.createElement('span'); s.textContent = x.points + ' pts'; li.appendChild(s); ol.appendChild(li); });
+    show('sDone');
+  }
+  show('sJoin');
+})();
+</script>
+
+</body>
+</html>
